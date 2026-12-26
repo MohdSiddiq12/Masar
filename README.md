@@ -303,7 +303,52 @@ Certbot configures Nginx and enables HTTPS for the domain.
 sudo certbot renew --dry-run
 ```
 
-Certbot has also configured automatic certificate renewal.
+Check that the renewal timer is enabled and has a next run scheduled:
+
+```bash
+systemctl list-timers --all | grep -i certbot
+```
+
+For an APT-installed Certbot, enable its timer with:
+
+```bash
+sudo systemctl enable --now certbot.timer
+```
+
+For a Snap-installed Certbot, enable `snap.certbot.renew.timer` instead.
+
+If the live certificate expires, renew it and reload Nginx:
+
+```bash
+sudo certbot renew --cert-name masar-ai.duckdns.org
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot renew --dry-run
+```
+
+The EC2 security group must allow inbound TCP ports `80` and `443`, and the
+DuckDNS record must point to the instance's current public IP. The application
+deployment workflow does not renew TLS certificates; renewal must be handled
+by Certbot on the EC2 instance.
+
+### Incident record — 2026-12-26
+
+The TLS certificate had expired on 2026-12-11. Investigation found the EC2 root
+filesystem completely full (6.7 GB used, 0 bytes available), which prevented
+Certbot from writing its logs and completing renewal. The Certbot systemd timer
+was present and active; the renewal service subsequently completed successfully
+after the APT package cache was cleared with `sudo apt-get clean`, freeing
+approximately 430 MB.
+
+The renewed certificate for `masar-ai.duckdns.org` is valid from
+2026-12-26 through 2027-03-26. Nginx configuration validation and reload
+succeeded. A manual renewal check reported "not yet due", as expected for the
+new certificate.
+
+**Follow-up:** The root EBS volume is only about 7 GB and was nearly full.
+Increase its size in AWS, then extend the partition and filesystem in Ubuntu.
+Monitor root filesystem usage so routine application/Docker growth does not
+prevent future certificate renewals. Keep the Certbot timer enabled and verify
+renewal with `sudo certbot renew --dry-run` after resolving the storage limit.
 
 ---
 
